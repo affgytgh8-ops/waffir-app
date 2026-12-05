@@ -74,9 +74,9 @@ export default function WaffirApp() {
         supabase.from('stores').select('id, name_ar').order('created_at', { ascending: false }),
       ]);
 
-      setProducts((prodRes.data as ProductItem[]) ?? []);
-      setOffers((offerRes.data as unknown as OfferItem[]) ?? []);
+      setOffers((offerRes.data as unknown as OfferItem[]) ?? 
 
+      setProducts((prodRes.data as ProductItem[]) ?? []);
       setStores((storeRes.data as StoreItem[]) ?? []);
       setLoading(false);
     };
