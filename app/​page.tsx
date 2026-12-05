@@ -74,7 +74,7 @@ export default function WaffirApp() {
       ]);
 
       setProducts((prodRes.data as ProductItem[]) ?? []);
-      setOffers((offerRes.data ?? []) as any);
+      setOffers((offerRes.data as unknown as OfferItem[]) ?? []);
 
       setStores((storeRes.data as StoreItem[]) ?? []);
       setLoading(false);
