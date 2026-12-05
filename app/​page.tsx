@@ -29,8 +29,9 @@ interface OfferItem {
   previous_price: number;
   offer_price: number;
   currency_code: string;
-  products?: { id: string; name_ar: string } | null;
-  stores?: { name_ar: string } | null;
+  products?: { id: string; name_ar: string }[] | null;
+stores?: { name_ar: string }[] | null;
+  
 }
 
 interface StoreItem {
