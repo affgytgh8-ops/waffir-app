@@ -1,0 +1,11 @@
+{
+  "name": "وفّر | WAFFIR",
+  "short_name": "وفّر",
+  "description": "قارن أسعار المنتجات والعروض بين المتاجر.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A1A14",
+  "theme_color": "#0A1A14"
+}

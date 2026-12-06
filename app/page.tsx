@@ -2,16 +2,17 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/supabase';
+import { supabase, supabaseConfigurationError } from '@/supabase';
 
 type Tab = 'home' | 'search' | 'compare' | 'favorites' | 'account';
 type SortMode = 'relevant' | 'cheapest' | 'expensive' | 'savings';
+type Relation<T> = T | T[] | null;
 
 interface StorePrice {
   id: string;
-  amount: number;
+  amount: number | string;
   currency_code: string;
-  stores?: { name_ar?: string } | null;
+  stores?: Relation<{ name_ar?: string }>;
 }
 
 interface ProductItem {
@@ -26,17 +27,20 @@ interface ProductItem {
 
 interface OfferItem {
   id: string;
-  previous_price: number;
-  offer_price: number;
+  previous_price: number | string;
+  offer_price: number | string;
   currency_code: string;
-  products?: { id: string; name_ar: string }[] | null;
-stores?: { name_ar: string }[] | null;
-  
+  products?: Relation<{ id: string; name_ar: string }>;
+  stores?: Relation<{ name_ar: string }>;
 }
 
 interface StoreItem {
   id: string;
   name_ar: string;
+}
+
+function one<T>(relation: Relation<T> | undefined): T | undefined {
+  return Array.isArray(relation) ? relation[0] : relation ?? undefined;
 }
 
 export default function WaffirApp() {
@@ -45,6 +49,7 @@ export default function WaffirApp() {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [offers, setOffers] = useState<OfferItem[]>([]);
   const [stores, setStores] = useState<StoreItem[]>([]);
+  const [dataError, setDataError] = useState('');
 
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('relevant');
@@ -59,29 +64,53 @@ export default function WaffirApp() {
   };
 
   useEffect(() => {
+    let cancelled = false;
+
     const fetchData = async () => {
       setLoading(true);
-      const [prodRes, offerRes, storeRes] = await Promise.all([
-        supabase
-          .from('products')
-          .select('id, name_ar, name_en, quantity_value, quantity_unit, barcodes(barcode), prices(id, amount, currency_code, stores(name_ar))')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('offers')
-          .select('id, previous_price, offer_price, currency_code, products(id, name_ar), stores(name_ar)')
-          .eq('is_active', true)
-          .order('created_at', { ascending: false }),
-        supabase.from('stores').select('id, name_ar').order('created_at', { ascending: false }),
-      ]);
+      setDataError('');
 
-      setOffers((offerRes.data as unknown as OfferItem[]) ?? 
+      if (!supabase) {
+        setDataError(supabaseConfigurationError);
+        setLoading(false);
+        return;
+      }
 
-      setProducts((prodRes.data as ProductItem[]) ?? []);
-      setStores((storeRes.data as StoreItem[]) ?? []);
-      setLoading(false);
+      try {
+        const client = supabase;
+        const [prodRes, offerRes, storeRes] = await Promise.all([
+          client
+            .from('products')
+            .select('id, name_ar, name_en, quantity_value, quantity_unit, barcodes(barcode), prices(id, amount, currency_code, stores(name_ar))')
+            .order('created_at', { ascending: false }),
+          client
+            .from('offers')
+            .select('id, previous_price, offer_price, currency_code, products(id, name_ar), stores(name_ar)')
+            .eq('is_active', true)
+            .order('created_at', { ascending: false }),
+          client.from('stores').select('id, name_ar').order('created_at', { ascending: false }),
+        ]);
+
+        if (cancelled) return;
+        setOffers((offerRes.data as unknown as OfferItem[] | null) ?? []);
+        setProducts((prodRes.data as ProductItem[] | null) ?? []);
+        setStores((storeRes.data as StoreItem[] | null) ?? []);
+
+        const error = prodRes.error ?? offerRes.error ?? storeRes.error;
+        if (error) setDataError(`تعذر تحميل بعض بيانات Supabase: ${error.message}`);
+      } catch (error) {
+        if (!cancelled) {
+          setDataError(error instanceof Error ? error.message : 'حدث خطأ غير متوقع أثناء الاتصال بقاعدة البيانات.');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     };
 
-    fetchData();
+    void fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const getSortedPrices = (p: ProductItem) =>
@@ -89,7 +118,7 @@ export default function WaffirApp() {
 
   const getBestPrice = (p: ProductItem) => {
     const sorted = getSortedPrices(p);
-    return sorted[0]?.amount ?? 0;
+    return Number(sorted[0]?.amount ?? 0);
   };
 
   const getCurrency = (p: ProductItem) => getSortedPrices(p)[0]?.currency_code ?? 'IQD';
@@ -214,6 +243,11 @@ export default function WaffirApp() {
           </header>
 
           <main className="px-4 py-5 space-y-6">
+            {dataError && (
+              <p role="alert" className="rounded-2xl border border-red-800 bg-red-950/40 p-4 text-sm text-red-200">
+                {dataError}
+              </p>
+            )}
             <div className="grid grid-cols-4 gap-2 text-center">
               {[
                 { label: 'العروض', icon: '⚡', action: () => setTab('search') },
@@ -243,9 +277,13 @@ export default function WaffirApp() {
                   ) : (
                     <div className="grid gap-3">
                       {offers.slice(0, 3).map((offer) => {
-                        const pct = Math.round(
-                          ((offer.previous_price - offer.offer_price) / offer.previous_price) * 100
-                        );
+                        const previousPrice = Number(offer.previous_price);
+                        const offerPrice = Number(offer.offer_price);
+                        const product = one(offer.products);
+                        const store = one(offer.stores);
+                        const pct = previousPrice > 0
+                          ? Math.round(((previousPrice - offerPrice) / previousPrice) * 100)
+                          : 0;
                         return (
                           <div
                             key={offer.id}
@@ -255,15 +293,15 @@ export default function WaffirApp() {
                               <span className="inline-block text-xs px-2.5 py-0.5 rounded-full bg-[#22C58B] text-[#0A1A14] font-extrabold mb-1.5">
                                 -{pct}%
                               </span>
-                              <h3 className="font-extrabold text-sm">{offer.products?.name_ar ?? 'منتج'}</h3>
-                              <p className="text-xs text-[#9BB5AA]">{offer.stores?.name_ar ?? 'متجر'}</p>
+                              <h3 className="font-extrabold text-sm">{product?.name_ar ?? 'منتج'}</h3>
+                              <p className="text-xs text-[#9BB5AA]">{store?.name_ar ?? 'متجر'}</p>
                             </div>
                             <div className="text-left">
                               <p className="text-base font-extrabold">
-                                {offer.currency_code} {Number(offer.offer_price).toLocaleString()}
+                                {offer.currency_code} {offerPrice.toLocaleString()}
                               </p>
                               <p className="text-xs text-[#7A968B] line-through">
-                                {offer.currency_code} {Number(offer.previous_price).toLocaleString()}
+                                {offer.currency_code} {previousPrice.toLocaleString()}
                               </p>
                             </div>
                           </div>
@@ -447,7 +485,7 @@ export default function WaffirApp() {
                       i === 0 ? 'border-[#22C58B] bg-[#22C58B]/10' : 'border-[#1E4435] bg-[#112A21]'
                     }`}
                   >
-                    <span className="font-bold text-sm">{sp.stores?.name_ar ?? 'متجر'}</span>
+                    <span className="font-bold text-sm">{one(sp.stores)?.name_ar ?? 'متجر'}</span>
                     <span className="font-extrabold">
                       {sp.currency_code} {Number(sp.amount).toLocaleString()}
                     </span>
